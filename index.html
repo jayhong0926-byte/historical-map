@@ -1,0 +1,614 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>역사 지도 제작소</title>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10141d;color:#f1f5fb;font:15px Arial,sans-serif}
+header{padding:18px 22px;background:#1b2230;border-bottom:1px solid #394357}
+header h1{margin:0 0 7px}
+header p{margin:0;color:#aebbd0}
+.app{display:grid;grid-template-columns:280px minmax(0,1fr);min-height:calc(100vh - 90px)}
+aside{padding:16px;background:#171d28;border-right:1px solid #394357}
+main{padding:12px;min-width:0}
+h3{font-size:15px;margin:20px 0 9px}
+button,input{font:inherit;border-radius:7px}
+button{padding:9px 10px;background:#293448;color:white;border:1px solid #46536b;cursor:pointer;margin:3px 2px}
+button:hover{background:#3b4b66}
+button:disabled{opacity:.4}
+input:not([type=color]){width:100%;padding:10px;background:#0e131c;color:white;border:1px solid #46536b;margin:4px 0}
+input[type=color]{width:100%;height:38px;cursor:pointer}
+#palette{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.swatch{height:34px;width:100%;margin:0}
+.swatch.active{outline:3px solid #80b5ff}
+#countryList{max-height:220px;overflow:auto;margin-top:8px}
+.country-option{display:block;width:100%;text-align:left}
+#legend{display:flex;flex-direction:column;gap:7px}
+.legend-item{display:flex;align-items:center;gap:8px;font-size:13px}
+.legend-color{width:16px;height:16px;border-radius:3px}
+.toolbar{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px}
+#map{height:72vh;min-height:400px;border:1px solid #354155;border-radius:10px;background:#0b111b;overflow:hidden;touch-action:none}
+#map svg{width:100%;height:100%;display:block}
+.country{stroke:#253044;stroke-width:.6;cursor:pointer}
+.country:hover{stroke:white;stroke-width:1.5}
+.graticule{fill:none;stroke:#263449;stroke-width:.5}
+.hint,#status{font-size:12px;color:#aebbd0;line-height:1.5}
+hr{border:0;border-top:1px solid #394357;margin:18px 0}
+@media(max-width:760px){
+ .app{grid-template-columns:1fr}
+ aside{border-right:0;border-bottom:1px solid #394357}
+ #map{height:55vh;min-height:330px}
+}
+</style>
+</head>
+
+<body>
+<header>
+<h1>🌍 역사 지도 제작소</h1>
+<p>국가 색칠 · 세력 관리 · 연도별 기록 · 고화질 이미지 저장</p>
+</header>
+
+<div class="app">
+<aside>
+<h3>🎨 색상 팔레트</h3>
+<div id="palette"></div>
+<label for="customColor">사용자 지정 색상</label>
+<input id="customColor" type="color" value="#d84a4a">
+<button id="useCustom">이 색 사용</button>
+<button id="eraser">지우개 모드</button>
+
+<h3>선택한 국가</h3>
+<p id="selected">지도에서 국가를 선택하세요.</p>
+
+<h3>🔎 국가 검색</h3>
+<input id="search" placeholder="국가 이름 검색...">
+<div id="countryList"></div>
+
+<hr>
+<h3>📅 연도별 지도</h3>
+<input id="year" type="number" value="1939" min="-3000" max="9999">
+<button id="saveYear">현재 연도에 저장</button>
+<button id="loadYear">저장한 지도 불러오기</button>
+<p id="yearStatus" class="hint"></p>
+
+<hr>
+<h3>🏳️ 세력 관리</h3>
+<label for="factionName">세력 이름</label>
+<input id="factionName" placeholder="예: 연합국">
+<label for="factionColor">세력 색상</label>
+<input id="factionColor" type="color" value="#3978c5">
+<button id="assignFaction">선택 국가에 세력 지정</button>
+<button id="removeFaction">세력 지정 해제</button>
+<div id="legend"></div>
+
+<hr>
+<h3>💾 작업 기록</h3>
+<button id="undo">↶ 실행 취소</button>
+<button id="redo">↷ 다시 실행</button>
+<button id="clear">모든 색 지우기</button>
+</aside>
+
+<main>
+<div class="toolbar">
+<button id="zoomIn">＋ 확대</button>
+<button id="zoomOut">－ 축소</button>
+<button id="reset">지도 초기화</button>
+<button id="export">PNG 3200px 저장</button>
+</div>
+<div id="map"></div>
+<p id="status">세계지도를 불러오는 중...</p>
+<p class="hint">마우스 드래그: 이동 · 마우스 휠: 확대/축소 · 국가 클릭: 색칠</p>
+</main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+
+<script>
+(() => {
+"use strict";
+
+const $ = id => document.getElementById(id);
+const STORAGE = "history-map-studio-v1";
+const BASE = "#d9e0e8";
+
+const palette = [
+ "#d84a4a","#3978c5","#3e9b68","#e5b93f",
+ "#9b69c9","#e47f38","#40a8b5","#f08ca6",
+ "#8a9b54","#eeeeee","#686f7d","#202020",
+ "#ffffff","#7a4c36","#6c9cdd","#ff6b35"
+];
+
+let selectedColor = palette[0];
+let eraseMode = false;
+let features = [];
+let names = {};
+let painted = {};
+let countryFactions = {};
+let factions = {};
+let selectedId = null;
+let zoom = 1, panX = 0, panY = 0;
+let svg, viewport, countryLayer, projection, path;
+let undoStack = [], redoStack = [];
+let pointerStart = null, dragged = false;
+
+const copy = x => JSON.parse(JSON.stringify(x));
+
+function nameOf(f) {
+ return names[String(f.id).padStart(3,"0")] ||
+        f.properties?.name || `국가 ${f.id}`;
+}
+
+function snapshot() {
+ return copy({painted,countryFactions,factions});
+}
+
+function refreshHistory() {
+ $("undo").disabled = !undoStack.length;
+ $("redo").disabled = !redoStack.length;
+}
+
+function record() {
+ undoStack.push(snapshot());
+ if (undoStack.length > 100) undoStack.shift();
+ redoStack = [];
+ refreshHistory();
+}
+
+function restore(s) {
+ painted = copy(s.painted);
+ countryFactions = copy(s.countryFactions);
+ factions = copy(s.factions);
+ refreshColors();
+ refreshList();
+ refreshLegend();
+}
+
+function undo() {
+ if (!undoStack.length) return;
+ redoStack.push(snapshot());
+ restore(undoStack.pop());
+ refreshHistory();
+}
+
+function redo() {
+ if (!redoStack.length) return;
+ undoStack.push(snapshot());
+ restore(redoStack.pop());
+ refreshHistory();
+}
+
+function buildPalette() {
+ const root = $("palette");
+ root.innerHTML = "";
+ palette.forEach(c => {
+  const b = document.createElement("button");
+  b.className = "swatch" + (c === selectedColor && !eraseMode ? " active" : "");
+  b.style.background = c;
+  b.title = c;
+  b.onclick = () => {
+   selectedColor = c;
+   eraseMode = false;
+   $("customColor").value = c;
+   buildPalette();
+  };
+  root.appendChild(b);
+ });
+ $("eraser").textContent = eraseMode ? "지우개 사용 중" : "지우개 모드";
+}
+
+$("useCustom").onclick = () => {
+ selectedColor = $("customColor").value;
+ eraseMode = false;
+ buildPalette();
+};
+
+$("eraser").onclick = () => {
+ eraseMode = !eraseMode;
+ buildPalette();
+};
+
+function selectCountry(f) {
+ selectedId = String(f.id);
+ $("selected").textContent = nameOf(f);
+ const faction = countryFactions[selectedId];
+ if (faction && factions[faction]) {
+  $("factionName").value = faction;
+  $("factionColor").value = factions[faction].color;
+ }
+ refreshList();
+}
+
+function fillOf(id) {
+ return painted[id] || BASE;
+}
+
+function paint(f) {
+ selectCountry(f);
+ record();
+ const id = String(f.id);
+
+ if (eraseMode) {
+  delete painted[id];
+  delete countryFactions[id];
+ } else {
+  painted[id] = selectedColor;
+  delete countryFactions[id];
+ }
+
+ refreshColors();
+ refreshList();
+ refreshLegend();
+}
+
+function refreshColors() {
+ if (!countryLayer) return;
+ countryLayer.selectAll("path")
+  .attr("fill", f => fillOf(String(f.id)));
+}
+
+function refreshList() {
+ const q = $("search").value.trim().toLowerCase();
+ const list = $("countryList");
+ list.innerHTML = "";
+
+ features
+  .filter(f => nameOf(f).toLowerCase().includes(q))
+  .sort((a,b) => nameOf(a).localeCompare(nameOf(b)))
+  .forEach(f => {
+   const id = String(f.id);
+   const faction = countryFactions[id];
+   const b = document.createElement("button");
+   b.className = "country-option";
+   b.textContent = (id === selectedId ? "▶ " : "") +
+                   (faction ? "🏳 " : "● ") + nameOf(f);
+   b.style.borderLeft = "5px solid " +
+    (faction && factions[faction]
+      ? factions[faction].color : painted[id] || "transparent");
+   b.onclick = () => selectCountry(f);
+   list.appendChild(b);
+  });
+}
+
+$("search").addEventListener("input", refreshList);
+
+function assignFaction() {
+ if (!selectedId) {
+  alert("먼저 지도에서 국가를 선택하세요.");
+  return;
+ }
+ const name = $("factionName").value.trim();
+ if (!name) {
+  alert("세력 이름을 입력하세요.");
+  return;
+ }
+
+ record();
+ const color = $("factionColor").value;
+ factions[name] = {color};
+ countryFactions[selectedId] = name;
+ painted[selectedId] = color;
+
+ refreshColors();
+ refreshList();
+ refreshLegend();
+}
+
+function removeFaction() {
+ if (!selectedId || !countryFactions[selectedId]) {
+  alert("세력이 지정된 국가를 먼저 선택하세요.");
+  return;
+ }
+ record();
+ delete countryFactions[selectedId];
+ delete painted[selectedId];
+ refreshColors();
+ refreshList();
+ refreshLegend();
+}
+
+$("assignFaction").onclick = assignFaction;
+$("removeFaction").onclick = removeFaction;
+
+function refreshLegend() {
+ const root = $("legend");
+ root.innerHTML = "<h3>범례</h3>";
+ const counts = {};
+
+ Object.values(countryFactions).forEach(n => {
+  counts[n] = (counts[n] || 0) + 1;
+ });
+
+ Object.keys(counts).sort().forEach(n => {
+  if (!factions[n]) return;
+  const row = document.createElement("div");
+  row.className = "legend-item";
+  const swatch = document.createElement("span");
+  swatch.className = "legend-color";
+  swatch.style.background = factions[n].color;
+  const label = document.createElement("span");
+  label.textContent = `${n} (${counts[n]}개 지역)`;
+  row.append(swatch,label);
+  root.appendChild(row);
+ });
+
+ if (!Object.keys(counts).length) {
+  root.append("세력을 지정하면 여기에 표시됩니다.");
+ }
+}
+
+function yearKey() {
+ const y = Number($("year").value);
+ if (!Number.isInteger(y) || y < -3000 || y > 9999) {
+  alert("연도를 -3000부터 9999 사이의 정수로 입력하세요.");
+  return null;
+ }
+ return String(y);
+}
+
+function allYears() {
+ try {
+  return JSON.parse(localStorage.getItem(STORAGE) || "{}");
+ } catch {
+  return {};
+ }
+}
+
+$("saveYear").onclick = () => {
+ const y = yearKey();
+ if (y === null) return;
+ try {
+  const all = allYears();
+  all[y] = snapshot();
+  localStorage.setItem(STORAGE, JSON.stringify(all));
+  $("yearStatus").textContent = `${y}년 지도 저장 완료`;
+ } catch(e) {
+  alert("저장에 실패했습니다. 브라우저 저장 공간을 확인하세요.");
+ }
+};
+
+$("loadYear").onclick = () => {
+ const y = yearKey();
+ if (y === null) return;
+ const all = allYears();
+ if (!all[y]) {
+  $("yearStatus").textContent = `${y}년 저장 기록이 없습니다.`;
+  return;
+ }
+ record();
+ restore(all[y]);
+ $("yearStatus").textContent = `${y}년 지도 불러오기 완료`;
+};
+
+function applyTransform() {
+ if (!viewport) return;
+ const vb = svg.attr("viewBox").split(/\s+/).map(Number);
+ const w = vb[2], h = vb[3];
+ viewport.attr("transform",
+  `translate(${panX},${panY}) translate(${w/2},${h/2}) scale(${zoom}) translate(${-w/2},${-h/2})`
+ );
+}
+
+function drawMap() {
+ const box = $("map").getBoundingClientRect();
+ const w = Math.max(320,box.width), h = Math.max(320,box.height);
+ d3.select("#map").selectAll("svg").remove();
+
+ svg = d3.select("#map").append("svg")
+  .attr("viewBox",`0 0 ${w} ${h}`)
+  .attr("preserveAspectRatio","xMidYMid meet");
+
+ projection = d3.geoNaturalEarth1()
+  .fitExtent([[8,8],[w-8,h-8]],{type:"Sphere"});
+ path = d3.geoPath(projection);
+ viewport = svg.append("g");
+
+ viewport.append("path")
+  .datum(d3.geoGraticule10())
+  .attr("class","graticule")
+  .attr("d",path);
+
+ countryLayer = viewport.append("g");
+ countryLayer.selectAll("path")
+  .data(features)
+  .join("path")
+  .attr("class","country")
+  .attr("d",path)
+  .attr("fill",f => fillOf(String(f.id)))
+  .on("click",(event,f) => {
+   if (dragged) return;
+   paint(f);
+  })
+  .append("title")
+  .text(nameOf);
+
+ applyTransform();
+ enableDragging();
+ $("status").textContent = `지도 로딩 완료: ${features.length}개 국가 및 지역`;
+}
+
+function enableDragging() {
+ svg.on("pointerdown",event => {
+  if (event.button !== 0) return;
+  pointerStart = {
+   x:event.clientX,y:event.clientY,
+   px:panX,py:panY,
+   id:event.pointerId
+  };
+  dragged = false;
+  svg.node().setPointerCapture(event.pointerId);
+ });
+
+ svg.on("pointermove",event => {
+  if (!pointerStart) return;
+  const dx = event.clientX-pointerStart.x;
+  const dy = event.clientY-pointerStart.y;
+  if (Math.abs(dx)+Math.abs(dy)>5) dragged = true;
+
+  if (dragged) {
+   const r = $("map").getBoundingClientRect();
+   const vb = svg.attr("viewBox").split(/\s+/).map(Number);
+   panX = pointerStart.px + dx*vb[2]/r.width;
+   panY = pointerStart.py + dy*vb[3]/r.height;
+   applyTransform();
+  }
+ });
+
+ svg.on("pointerup pointercancel",() => {
+  pointerStart = null;
+  setTimeout(() => {dragged=false;},0);
+ });
+
+ svg.on("wheel",event => {
+  event.preventDefault();
+  zoom = Math.max(1,Math.min(6,zoom*(event.deltaY<0?1.12:0.89)));
+  applyTransform();
+ },{passive:false});
+}
+
+$("zoomIn").onclick = () => {
+ zoom = Math.min(zoom*1.25,6);
+ applyTransform();
+};
+$("zoomOut").onclick = () => {
+ zoom = Math.max(zoom/1.25,1);
+ applyTransform();
+};
+$("reset").onclick = () => {
+ zoom=1; panX=0; panY=0;
+ applyTransform();
+};
+
+$("undo").onclick = undo;
+$("redo").onclick = redo;
+
+$("clear").onclick = () => {
+ if (!confirm("모든 색칠과 세력 지정을 지울까요?")) return;
+ record();
+ painted={};
+ countryFactions={};
+ factions={};
+ refreshColors();
+ refreshList();
+ refreshLegend();
+};
+
+$("export").onclick = () => {
+ if (!svg) return;
+ const source = svg.node().cloneNode(true);
+ const vb = svg.attr("viewBox").split(/\s+/).map(Number);
+ const ratio = vb[2]/vb[3];
+ const width = 3200;
+ const height = Math.round(width/ratio);
+
+ source.setAttribute("xmlns","http://www.w3.org/2000/svg");
+ source.setAttribute("width",width);
+ source.setAttribute("height",height);
+
+ const blob = new Blob(
+  [new XMLSerializer().serializeToString(source)],
+  {type:"image/svg+xml;charset=utf-8"}
+ );
+ const url = URL.createObjectURL(blob);
+ const img = new Image();
+
+ img.onload = () => {
+  const canvas = document.createElement("canvas");
+  canvas.width=width;
+  canvas.height=height;
+  const ctx=canvas.getContext("2d");
+  ctx.fillStyle="#0b111b";
+  ctx.fillRect(0,0,width,height);
+  ctx.drawImage(img,0,0,width,height);
+  URL.revokeObjectURL(url);
+
+  canvas.toBlob(png => {
+   if (!png) {
+    alert("PNG 생성에 실패했습니다.");
+    return;
+   }
+   const a=document.createElement("a");
+   a.href=URL.createObjectURL(png);
+   a.download=`historical-map-${$("year").value}.png`;
+   a.click();
+   setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+  },"image/png");
+ };
+
+ img.onerror=()=>{
+  URL.revokeObjectURL(url);
+  alert("이미지 내보내기에 실패했습니다.");
+ };
+ img.src=url;
+};
+
+async function init() {
+ buildPalette();
+ refreshLegend();
+ refreshHistory();
+
+ if (!window.d3 || !window.topojson) {
+  $("status").textContent="지도 라이브러리 로딩 실패: 인터넷 연결을 확인하세요.";
+  return;
+ }
+
+ try {
+  let world=null;
+  let lastError=null;
+  const sources=[
+   "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json",
+   "https://unpkg.com/world-atlas@2/countries-110m.json"
+  ];
+
+  for (const url of sources) {
+   try {
+    world=await d3.json(url);
+    if (world?.objects?.countries) break;
+    world=null;
+   } catch(e) {lastError=e;}
+  }
+
+  if (!world) throw lastError || new Error("지도 데이터를 불러오지 못했습니다.");
+
+  for (const url of [
+   "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.tsv",
+   "https://unpkg.com/world-atlas@2/countries-110m.tsv"
+  ]) {
+   try {
+    const table=await d3.tsv(url);
+    table.forEach(row=>{
+     names[String(row.id).padStart(3,"0")]=row.name;
+    });
+    break;
+   } catch(e) {
+    console.warn("국가 이름표 로딩 실패",e);
+   }
+  }
+
+  features=topojson.feature(world,world.objects.countries).features;
+  drawMap();
+  refreshList();
+  refreshLegend();
+ } catch(e) {
+  console.error(e);
+  $("status").textContent="지도 로딩 실패: "+e.message;
+ }
+}
+
+let resizeTimer;
+window.addEventListener("resize",()=>{
+ clearTimeout(resizeTimer);
+ resizeTimer=setTimeout(()=>{
+  if(features.length) drawMap();
+ },200);
+});
+
+init();
+})();
+</script>
+</body>
+</html>
