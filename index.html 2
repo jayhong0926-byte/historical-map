@@ -1,0 +1,356 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EUROPE 1836</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#171b20;color:#e8e5dc;font-family:Arial,sans-serif}
+header{height:58px;background:#242b32;border-bottom:1px solid #58616a;display:flex;align-items:center;justify-content:space-between;padding:0 20px}
+header h1{font-size:20px;letter-spacing:3px;margin:0}
+button,select,input{background:#303a43;color:#eee;border:1px solid #66717b;padding:8px;cursor:pointer}
+button:hover{background:#46545f}
+button.active{background:#a47b42;color:#fff}
+.main{display:grid;grid-template-columns:330px 1fr;height:calc(100vh - 58px)}
+.panel{background:#222930;padding:15px;overflow-y:auto;border-right:1px solid #58616a}
+.panel h2{font-size:17px;border-bottom:1px solid #59616a;padding-bottom:9px}
+.panel h3{font-size:14px;color:#d6b77c;margin-top:22px}
+.stat{display:flex;justify-content:space-between;padding:7px 3px;border-bottom:1px solid #394149;font-size:13px}
+.tabs{display:grid;grid-template-columns:repeat(2,1fr);gap:5px}
+.tabs button{font-size:12px}
+.queue-item{padding:8px;background:#303a43;margin:5px 0;font-size:12px;display:flex;justify-content:space-between}
+.map-area{position:relative;overflow:hidden;background:#b8c5c5}
+#map{width:100%;height:100%;display:block;touch-action:none}
+.region{stroke:#343b3e;stroke-width:2;cursor:pointer;stroke-linejoin:round}
+.region:hover{stroke:#fff;stroke-width:4}
+.city{cursor:pointer;stroke:#222;stroke-width:1.5}
+.city:hover{stroke:white;stroke-width:4}
+.map-label{font-size:13px;font-weight:bold;fill:#20272a;pointer-events:none;text-anchor:middle}
+.city-label{font-size:10px;fill:#171b20;pointer-events:none}
+.map-controls{position:absolute;top:12px;right:12px;display:flex;gap:5px;flex-wrap:wrap}
+.map-controls button{background:#252e35dd}
+.legend{position:absolute;bottom:12px;left:12px;background:#222cdd;color:white;background:#202a30e8;padding:10px;font-size:12px}
+.info{position:absolute;bottom:12px;right:12px;background:#202a30ed;padding:12px;min-width:210px;border:1px solid #75818a}
+.info h3{margin:0 0 8px}
+.small{font-size:12px;color:#b9c1c6}
+#message{color:#e2bf80;font-size:12px;min-height:20px;margin-top:8px}
+@media(max-width:800px){
+.main{grid-template-columns:1fr;grid-template-rows:42vh 1fr;height:auto;min-height:calc(100vh - 58px)}
+.panel{grid-row:2;border-right:0}
+.map-area{grid-row:1}
+}
+</style>
+</head>
+<body>
+<header>
+<h1>EUROPE 1836</h1>
+<div>
+<span id="date">1836년 1월 1일</span>
+<button onclick="advanceDay()">하루 진행</button>
+<button onclick="advanceMonth()">한 달 진행</button>
+<button onclick="togglePause()" id="pause">일시정지</button>
+</div>
+</header>
+
+<div class="main">
+<aside class="panel">
+<h2>국가 관리</h2>
+<select id="countrySelect" onchange="selectCountry(this.value)" style="width:100%"></select>
+
+<div id="countryInfo"></div>
+
+<h3>영토 관리</h3>
+<div class="small">지도에서 권역을 클릭하면 소유권을 변경할 수 있습니다.</div>
+<div id="regionInfo" class="small" style="margin-top:10px">선택된 영토 없음</div>
+<select id="ownerSelect" style="width:100%;margin-top:8px"></select>
+<button onclick="transferRegion()" style="width:100%;margin-top:5px">영토 소유권 변경</button>
+
+<h3>국가 정책</h3>
+<div class="tabs">
+<button onclick="showTab('research')">연구</button>
+<button onclick="showTab('production')">생산</button>
+<button onclick="showTab('construction')">건설</button>
+<button onclick="showTab('development')">개발</button>
+</div>
+
+<div id="management">
+<h3>연구 대기열</h3>
+<select id="actionSelect" style="width:100%">
+<option>증기기관 개량</option>
+<option>철도 기술</option>
+<option>강철 제련</option>
+<option>전신 기술</option>
+<option>군사 교리</option>
+</select>
+<button onclick="addAction()" style="width:100%;margin-top:5px">대기열에 추가</button>
+</div>
+
+<h3>대기열 현황</h3>
+<div id="queue"></div>
+<div id="message"></div>
+<button onclick="saveGame()" style="width:100%;margin-top:15px">게임 저장</button>
+<button onclick="resetGame()" style="width:100%;margin-top:5px">초기화</button>
+</aside>
+
+<main class="map-area">
+<svg id="map" viewBox="0 0 1000 760" preserveAspectRatio="xMidYMid meet">
+<rect width="1000" height="760" fill="#b8c9ce"/>
+<g id="land" fill="#d9d5c8">
+<path d="M70 80 L500 80 L650 130 L900 100 L960 300 L850 430 L950 650 L650 700 L400 680 L100 550 Z"/>
+</g>
+<g id="regions"></g>
+<g id="cities"></g>
+</svg>
+
+<div class="map-controls">
+<button onclick="zoom(0.8)">＋ 확대</button>
+<button onclick="zoom(1.25)">－ 축소</button>
+<button onclick="resetZoom()">전체 보기</button>
+</div>
+<div class="legend">
+<strong>지도 범례</strong><br>
+국가별 색상 = 영토 소유국<br>
+● = 주요 도시 및 거점
+</div>
+<div class="info" id="mapInfo">
+<h3>유럽</h3>
+<div class="small">영토를 클릭해 국가를 선택하십시오.</div>
+</div>
+</main>
+</div>
+
+<script>
+const countries={
+"영국":{color:"#a84d4d",money:500,pop:2400,industry:85,army:180},
+"프랑스":{color:"#4776a8",money:420,pop:3300,industry:78,army:300},
+"프로이센":{color:"#526b91",money:350,pop:1400,industry:55,army:250},
+"오스트리아":{color:"#b58b4b",money:380,pop:3200,industry:60,army:280},
+"러시아":{color:"#6d956d",money:600,pop:6000,industry:45,army:500},
+"스페인":{color:"#bd9a4d",money:250,pop:1200,industry:35,army:120},
+"포르투갈":{color:"#67947d",money:120,pop:350,industry:20,army:40},
+"네덜란드":{color:"#b87949",money:180,pop:300,industry:40,army:45},
+"벨기에":{color:"#a18a58",money:100,pop:400,industry:30,army:35},
+"바이에른":{color:"#7594a8",money:100,pop:500,industry:25,army:40},
+"사르데냐":{color:"#9b765f",money:100,pop:400,industry:25,army:45},
+"양시칠리아":{color:"#a27e9d",money:120,pop:800,industry:25,army:70},
+"덴마크":{color:"#b56b6b",money:90,pop:200,industry:15,army:30},
+"스웨덴":{color:"#7593a8",money:130,pop:300,industry:20,army:40},
+"오스만":{color:"#8b9b56",money:300,pop:2500,industry:30,army:220}
+};
+
+const regions=[
+{id:"britain",name:"영국",owner:"영국",points:"110,150 190,130 220,190 170,260 100,230"},
+{id:"france",name:"프랑스",owner:"프랑스",points:"230,290 360,270 400,370 330,460 220,410"},
+{id:"iberia",name:"이베리아",owner:"스페인",points:"90,460 220,420 300,510 250,640 100,620"},
+{id:"portugal",name:"포르투갈",owner:"포르투갈",points:"90,480 120,470 125,590 100,610"},
+{id:"lowlands",name:"저지대",owner:"네덜란드",points:"365,250 420,245 430,300 370,310"},
+{id:"belgium",name:"벨기에",owner:"벨기에",points:"365,310 430,300 440,350 390,365"},
+{id:"prussia",name:"프로이센",owner:"프로이센",points:"440,230 590,210 620,350 510,390 435,330"},
+{id:"bavaria",name:"바이에른",owner:"바이에른",points:"400,370 500,370 530,440 440,460"},
+{id:"austria",name:"오스트리아",owner:"오스트리아",points:"500,390 650,370 690,460 560,500 480,450"},
+{id:"denmark",name:"덴마크",owner:"덴마크",points:"470,130 530,130 550,220 490,230"},
+{id:"sweden",name:"스웨덴",owner:"스웨덴",points:"540,70 640,65 660,210 580,230"},
+{id:"russia",name:"러시아 서부",owner:"러시아",points:"650,100 920,100 930,390 730,400 660,300"},
+{id:"sardinia",name:"사르데냐",owner:"사르데냐",points:"420,500 475,490 490,530 450,550"},
+{id:"sicily",name:"양시칠리아",owner:"양시칠리아",points:"530,530 610,500 650,590 580,640"},
+{id:"ottoman",name:"오스만 발칸",owner:"오스만",points:"650,470 800,420 880,540 760,620 650,570"}
+];
+
+const cities=[
+{name:"런던",region:"britain",x:160,y:200},
+{name:"파리",region:"france",x:300,y:350},
+{name:"마드리드",region:"iberia",x:180,y:530},
+{name:"리스본",region:"portugal",x:105,y:560},
+{name:"암스테르담",region:"lowlands",x:395,y:275},
+{name:"브뤼셀",region:"belgium",x:400,y:325},
+{name:"베를린",region:"prussia",x:540,y:290},
+{name:"뮌헨",region:"bavaria",x:460,y:410},
+{name:"빈",region:"austria",x:590,y:430},
+{name:"코펜하겐",region:"denmark",x:510,y:180},
+{name:"스톡홀름",region:"sweden",x:610,y:140},
+{name:"상트페테르부르크",region:"russia",x:820,y:170},
+{name:"토리노",region:"sardinia",x:445,y:510},
+{name:"나폴리",region:"sicily",x:600,y:570},
+{name:"콘스탄티노폴리스",region:"ottoman",x:790,y:540}
+];
+
+let selectedCountry="영국";
+let selectedRegion=null;
+let day=1,month=1,year=1836,paused=true;
+let currentTab="research";
+let queues={};
+
+const svg=document.getElementById("map");
+const regionGroup=document.getElementById("regions");
+const cityGroup=document.getElementById("cities");
+
+function init(){
+ Object.keys(countries).forEach(name=>{
+  queues[name]=[];
+  countrySelect.add(new Option(name,name));
+  ownerSelect.add(new Option(name,name));
+ });
+ countrySelect.value=selectedCountry;
+ ownerSelect.value=selectedCountry;
+ renderMap();
+ renderCountry();
+ renderQueue();
+}
+function renderMap(){
+ regionGroup.innerHTML="";
+ cityGroup.innerHTML="";
+ regions.forEach(r=>{
+  let p=document.createElementNS("http://www.w3.org/2000/svg","polygon");
+  p.setAttribute("points",r.points);
+  p.setAttribute("class","region");
+  p.setAttribute("fill",countries[r.owner].color);
+  p.onclick=()=>selectRegion(r.id);
+  regionGroup.appendChild(p);
+  let center=centroid(r.points);
+  let t=document.createElementNS("http://www.w3.org/2000/svg","text");
+  t.setAttribute("x",center.x);t.setAttribute("y",center.y);
+  t.setAttribute("class","map-label");t.textContent=r.name;
+  regionGroup.appendChild(t);
+ });
+ cities.forEach(c=>{
+  let circle=document.createElementNS("http://www.w3.org/2000/svg","circle");
+  circle.setAttribute("cx",c.x);circle.setAttribute("cy",c.y);
+  circle.setAttribute("r",7);circle.setAttribute("class","city");
+  circle.setAttribute("fill","#f5e5bd");
+  circle.onclick=(e)=>{e.stopPropagation();selectRegion(c.region);};
+  cityGroup.appendChild(circle);
+  let label=document.createElementNS("http://www.w3.org/2000/svg","text");
+  label.setAttribute("x",c.x+9);label.setAttribute("y",c.y-8);
+  label.setAttribute("class","city-label");label.textContent=c.name;
+  cityGroup.appendChild(label);
+ });
+}
+function centroid(points){
+ let a=points.split(" ").map(p=>p.split(",").map(Number));
+ return{x:a.reduce((s,p)=>s+p[0],0)/a.length,y:a.reduce((s,p)=>s+p[1],0)/a.length};
+}
+function selectCountry(name){
+ selectedCountry=name;
+ renderCountry();renderQueue();
+}
+function renderCountry(){
+ let c=countries[selectedCountry];
+ countryInfo.innerHTML=`
+ <h3>${selectedCountry}</h3>
+ <div class="stat"><span>국고</span><b>${c.money} 백만 파운드</b></div>
+ <div class="stat"><span>인구</span><b>${c.pop} 만 명</b></div>
+ <div class="stat"><span>산업력</span><b>${c.industry}</b></div>
+ <div class="stat"><span>상비군</span><b>${c.army} 천 명</b></div>
+ <div class="stat"><span>보유 권역</span><b>${regions.filter(r=>r.owner===selectedCountry).length}</b></div>`;
+ ownerSelect.value=selectedCountry;
+}
+function selectRegion(id){
+ selectedRegion=regions.find(r=>r.id===id);
+ if(!selectedRegion)return;
+ selectedCountry=selectedRegion.owner;
+ countrySelect.value=selectedCountry;
+ renderCountry();
+ regionInfo.innerHTML=`선택 영토: <b>${selectedRegion.name}</b><br>현재 소유국: ${selectedRegion.owner}`;
+ mapInfo.innerHTML=`<h3>${selectedRegion.name}</h3><div class="small">소유국: ${selectedRegion.owner}</div>`;
+}
+function transferRegion(){
+ if(!selectedRegion){message.textContent="먼저 지도에서 영토를 선택하십시오.";return;}
+ let newOwner=ownerSelect.value;
+ selectedRegion.owner=newOwner;
+ selectedCountry=newOwner;
+ countrySelect.value=newOwner;
+ renderMap();renderCountry();selectRegion(selectedRegion.id);
+ message.textContent=selectedRegion.name+"의 소유권이 변경되었습니다.";
+}
+function showTab(tab){
+ currentTab=tab;
+ const names={research:"연구",production:"생산",construction:"건설",development:"개발"};
+ const options={
+ research:["증기기관 개량","철도 기술","강철 제련","전신 기술","군사 교리"],
+ production:["소총 생산","대포 생산","탄약 생산","기관차 생산"],
+ construction:["철도 건설","공장 건설","항구 건설","요새 건설"],
+ development:["농업 개발","광산 개발","도시 개발","교육 투자"]
+ };
+ management.innerHTML=`<h3>${names[tab]} 대기열</h3>
+ <select id="actionSelect" style="width:100%">
+ ${options[tab].map(x=>`<option>${x}</option>`).join("")}
+ </select>
+ <button onclick="addAction()" style="width:100%;margin-top:5px">대기열에 추가</button>`;
+}
+function addAction(){
+ let value=actionSelect.value;
+ queues[selectedCountry].push({type:currentTab,name:value});
+ renderQueue();
+ message.textContent=value+" 항목을 추가했습니다.";
+}
+function renderQueue(){
+ queue.innerHTML="";
+ queues[selectedCountry].forEach((item,i)=>{
+  let div=document.createElement("div");
+  div.className="queue-item";
+  div.innerHTML=`<span>${item.type} : ${item.name}</span>`;
+  let b=document.createElement("button");
+  b.textContent="취소";
+  b.onclick=()=>{queues[selectedCountry].splice(i,1);renderQueue()};
+  div.appendChild(b);queue.appendChild(div);
+ });
+}
+function advanceDay(){
+ day++;
+ if(day>30){day=1;month++;if(month>12){month=1;year++}}
+ updateDate();economyTick();
+}
+function advanceMonth(){
+ month++;if(month>12){month=1;year++}
+ day=1;updateDate();economyTick();
+}
+function updateDate(){
+ date.textContent=`${year}년 ${month}월 ${day}일`;
+}
+function economyTick(){
+ Object.values(countries).forEach(c=>c.money+=5);
+ renderCountry();
+ message.textContent="시간이 진행되었습니다. 각국의 국고가 갱신되었습니다.";
+}
+function togglePause(){
+ paused=!paused;
+ pause.textContent=paused?"일시정지":"진행 중";
+}
+let zoomLevel=1;
+function zoom(factor){
+ zoomLevel=Math.max(0.6,Math.min(2.5,zoomLevel*factor));
+ let size=1000/zoomLevel;
+ let height=760/zoomLevel;
+ svg.setAttribute("viewBox",`${(1000-size)/2} ${(760-height)/2} ${size} ${height}`);
+}
+function resetZoom(){
+ zoomLevel=1;svg.setAttribute("viewBox","0 0 1000 760");
+}
+function saveGame(){
+ const data={countries,regions,queues,day,month,year};
+ localStorage.setItem("europe1836",JSON.stringify(data));
+ message.textContent="게임을 저장했습니다.";
+}
+function loadGame(){
+ let raw=localStorage.getItem("europe1836");
+ if(!raw)return;
+ try{
+  let data=JSON.parse(raw);
+  Object.assign(countries,data.countries);
+  regions.splice(0,regions.length,...data.regions);
+  queues=data.queues;
+  day=data.day;month=data.month;year=data.year;
+  updateDate();renderMap();renderCountry();renderQueue();
+ }catch(e){console.error(e)}
+}
+function resetGame(){
+ if(!confirm("저장된 진행 상황을 초기화할까요?"))return;
+ localStorage.removeItem("europe1836");location.reload();
+}
+init();
+loadGame();
+</script>
+</body>
+</html>
